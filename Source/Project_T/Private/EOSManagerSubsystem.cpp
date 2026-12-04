@@ -189,3 +189,55 @@ void UEOSManagerSubsystem::OnJoinSessionComplete(FName SessionName, uint8 Result
 	UE_LOG(LogTemp, Error, TEXT("[EOSManager] Join Session Failed. Result: %d"), (int32)Result);
 	OnEOSJoinSessionComplete.Broadcast(false, TEXT(""));
 }
+
+void UEOSManagerSubsystem::ExecuteClientTravel(APlayerController* PlayerController, const FString& ConnectString)
+{
+	if (!PlayerController)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[EOSManager] PlayerController is null!"));
+		return;
+	}
+
+	FString TargetAddress = ConnectString;
+
+	// ★1台のPCでのテスト用回避処理
+	// ConnectString が EOS P2P アドレス (EOS:) の場合、同一PCテストでは 127.0.0.1 に置換して直接接続する
+	if (TargetAddress.StartsWith(TEXT("EOS:")))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[EOSManager] EOS P2P address detected. Redirecting to 127.0.0.1 for local testing. Original: %s"), *ConnectString);
+		TargetAddress = TEXT("127.0.0.1");
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[EOSManager] Executing ClientTravel to: %s"), *TargetAddress);
+	PlayerController->ClientTravel(TargetAddress, ETravelType::TRAVEL_Absolute);
+}
+
+// ★追加: 検索されたセッション結果を取得する処理
+TArray<FEOSSessionInfo> UEOSManagerSubsystem::GetSearchResultSessions() const
+{
+	TArray<FEOSSessionInfo> Results;
+
+	if (!LastSessionSearch.IsValid())
+	{
+		return Results;
+	}
+
+	for (int32 Index = 0; Index < LastSessionSearch->SearchResults.Num(); ++Index)
+	{
+		const FOnlineSessionSearchResult& SearchResult = LastSessionSearch->SearchResults[Index];
+
+		FEOSSessionInfo Info;
+		Info.SessionIndex = Index;
+		Info.SessionName = FString::Printf(TEXT("Room %d"), Index + 1);
+		Info.HostName = SearchResult.Session.OwningUserName;
+
+		// 最大人数と現在の空き枠から参加人数を計算
+		Info.MaxPlayers = SearchResult.Session.SessionSettings.NumPublicConnections;
+		int32 OpenSlots = SearchResult.Session.NumOpenPublicConnections;
+		Info.CurrentPlayers = Info.MaxPlayers - OpenSlots;
+
+		Results.Add(Info);
+	}
+
+	return Results;
+}
